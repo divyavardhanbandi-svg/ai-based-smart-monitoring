@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI-Based Smart Monitoring</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; background:#f4f6f9; margin:0; padding:20px; color:#222; }
+  h1 { margin:0 0 4px; }
+  .status { display:inline-block; padding:6px 16px; border-radius:20px; color:#fff; font-weight:bold; margin:10px 0 20px; }
+  .ok { background:#2e9e5b; } .alert { background:#d63031; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:16px; }
+  .card { background:#fff; border-radius:10px; padding:14px; box-shadow:0 1px 4px rgba(0,0,0,.1); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px; border-bottom:1px solid #eee; }
+</style>
+</head>
+<body>
+  <h1>AI-Based Smart Monitoring</h1>
+  <div>Isolation Forest anomaly detection on live sensor data</div>
+  <div id="status" class="status ok">System Normal</div>
+
+  <div class="grid">
+    {% for f in features %}
+    <div class="card"><h3>{{ f|capitalize }}</h3><canvas id="chart-{{ f }}" height="120"></canvas></div>
+    {% endfor %}
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>Recent Alerts</h3>
+    <table><thead><tr><th>Time</th>{% for f in features %}<th>{{ f|capitalize }}</th>{% endfor %}<th>Score</th></tr></thead>
+    <tbody id="alerts"></tbody></table>
+  </div>
+
+<script>
+const features = {{ features|tojson }};
+const charts = {};
+features.forEach(f => {
+  charts[f] = new Chart(document.getElementById('chart-' + f), {
+    type: 'line',
+    data: { labels: [], datasets: [{ data: [], borderColor: '#0984e3', pointBackgroundColor: [], pointRadius: [], tension: 0.3 }] },
+    options: { animation: false, plugins: { legend: { display: false } } }
+  });
+});
+
+async function tick() {
+  const res = await fetch('/api/next');
+  const { latest, alerts } = await res.json();
+
+  features.forEach(f => {
+    const ds = charts[f].data.datasets[0];
+    charts[f].data.labels.push(latest.time);
+    ds.data.push(latest[f]);
+    ds.pointBackgroundColor.push(latest.anomaly ? '#d63031' : '#0984e3');
+    ds.pointRadius.push(latest.anomaly ? 6 : 2);
+    if (ds.data.length > 30) {
+      charts[f].data.labels.shift(); ds.data.shift();
+      ds.pointBackgroundColor.shift(); ds.pointRadius.shift();
+    }
+    charts[f].update();
+  });
+
+  const s = document.getElementById('status');
+  s.textContent = latest.anomaly ? 'ANOMALY DETECTED' : 'System Normal';
+  s.className = 'status ' + (latest.anomaly ? 'alert' : 'ok');
+
+  document.getElementById('alerts').innerHTML = alerts.map(a =>
+    `<tr><td>${a.time}</td>${features.map(f => `<td>${a[f]}</td>`).join('')}<td>${a.score}</td></tr>`).join('');
+}
+setInterval(tick, 1000);
+tick();
+</script>
+</body>
+</html>
